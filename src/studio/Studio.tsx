@@ -1,29 +1,21 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../ui/styles.css';
 import { createRuleFromLog } from '../services/RuleFactory';
 import { StorageService } from '../services/StorageService';
+import { openOrReuseExtensionPage } from '../shared/extensionPages';
 import type { RequestLogEntry, StudioSettings } from '../shared/types';
 
 const storage = new StorageService();
 
 type ResultFilter = 'all' | RequestLogEntry['result'];
-const RULE_NOTICE_DURATION_MS = 3500;
-
-interface CreatedRuleNotice {
-  ruleId: string;
-  ruleName: string;
-  createdAt: number;
-}
 
 function Studio() {
   const [logs, setLogs] = useState<RequestLogEntry[]>([]);
   const [selectedId, setSelectedId] = useState<string>();
   const [search, setSearch] = useState('');
   const [resultFilter, setResultFilter] = useState<ResultFilter>('all');
-  const [createdRuleNotice, setCreatedRuleNotice] = useState<CreatedRuleNotice>();
   const [settings, setSettings] = useState<StudioSettings>({ discoverEnabled: false });
-  const noticeTimerRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     void load();
@@ -42,9 +34,6 @@ function Studio() {
     chrome.storage.onChanged.addListener(listener);
     return () => {
       chrome.storage.onChanged.removeListener(listener);
-      if (noticeTimerRef.current) {
-        window.clearTimeout(noticeTimerRef.current);
-      }
     };
   }, []);
 
@@ -77,20 +66,7 @@ function Studio() {
   async function createRule(log: RequestLogEntry) {
     const rule = createRuleFromLog(log);
     await storage.upsertRule(rule);
-    setCreatedRuleNotice({
-      ruleId: rule.id,
-      ruleName: rule.name,
-      createdAt: Date.now()
-    });
-
-    if (noticeTimerRef.current) {
-      window.clearTimeout(noticeTimerRef.current);
-    }
-
-    noticeTimerRef.current = window.setTimeout(() => {
-      setCreatedRuleNotice(undefined);
-      noticeTimerRef.current = undefined;
-    }, RULE_NOTICE_DURATION_MS);
+    await openCreatedRule(rule.id);
   }
 
   function openOptions() {
@@ -102,8 +78,8 @@ function Studio() {
     setSettings(nextSettings);
   }
 
-  function openCreatedRule(ruleId: string) {
-    void chrome.tabs.create({ url: chrome.runtime.getURL(`options.html?ruleId=${encodeURIComponent(ruleId)}`) });
+  async function openCreatedRule(ruleId: string) {
+    await openOrReuseExtensionPage(`options.html?ruleId=${encodeURIComponent(ruleId)}`, 'options.html');
   }
 
   return (
@@ -118,17 +94,6 @@ function Studio() {
           <button className="btn ghost inverse" onClick={clearLogs}>Clear log</button>
         </div>
       </header>
-
-      {createdRuleNotice && (
-        <section className="rule-created-toast" key={createdRuleNotice.createdAt}>
-          <div>
-            <strong>Rule created</strong>
-            <span>{createdRuleNotice.ruleName}</span>
-          </div>
-          <button className="btn primary" onClick={() => openCreatedRule(createdRuleNotice.ruleId)}>Open rule</button>
-          <span className="toast-timer" style={{ animationDuration: `${RULE_NOTICE_DURATION_MS}ms` }}></span>
-        </section>
-      )}
 
       <section className="studio-toolbar">
         <div className="field">

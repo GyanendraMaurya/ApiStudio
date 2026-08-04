@@ -24,6 +24,7 @@ Use `rg` to search before assuming where code lives.
 
 - Framework: Vite + React + TypeScript.
 - Extension target: Chrome/Chromium Manifest V3.
+- Icons: stored in `public/icons/` and referenced by `public/manifest.json`.
 - Interception: `chrome.debugger` plus CDP Fetch domain.
 - Scope: current tab only.
 - Storage: `chrome.storage.local`.

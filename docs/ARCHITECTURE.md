@@ -53,7 +53,7 @@ The options page, Studio page, and background worker communicate through shared 
 
 - The options page writes rules to `chrome.storage.local`.
 - The Studio page writes starter rules to `chrome.storage.local` when the user creates a rule from a request.
-- After creating a rule, Studio can open `options.html?ruleId=...`; the Options page reads that query parameter and selects the rule for editing.
+- After creating a rule, Studio opens or reuses `options.html?ruleId=...`; the Options page reads that query parameter and selects the rule for editing.
 - The background worker reads rules from `chrome.storage.local` whenever a request is paused.
 - The background worker writes logs to `chrome.storage.local`.
 - The options and Studio pages listen for storage changes and refresh their UI.
@@ -126,6 +126,7 @@ The sandbox page is declared in `manifest.json` under `sandbox.pages` and has a 
 ## Important Constraints
 
 - Attaching `chrome.debugger` shows Chrome's standard debugging notification to the user.
+- The extension uses the `tabs` permission to find and focus existing API Studio extension pages instead of opening duplicates.
 - Only one debugger client can attach to a tab at a time; Chrome DevTools or another extension may conflict.
 - The current implementation is Chrome/Chromium focused.
 - Service workers can be suspended by Chrome; persistent state must live in storage, not only in memory.

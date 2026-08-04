@@ -7,7 +7,7 @@ export const DEFAULT_STORAGE: AppStorageSnapshot = {
   tabStates: {},
   logs: [],
   studioSettings: {
-    discoverEnabled: false
+    discoverEnabled: true
   }
 };
 
@@ -48,6 +48,10 @@ export class StorageService {
     const nextRules = rules.filter((rule) => rule.id !== ruleId);
     await this.saveRules(nextRules);
     return nextRules;
+  }
+
+  async deleteAllRules(): Promise<void> {
+    await this.saveRules([]);
   }
 
   async getTabState(tabId: number): Promise<InterceptionState | undefined> {

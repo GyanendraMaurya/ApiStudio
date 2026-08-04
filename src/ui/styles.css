@@ -10,9 +10,9 @@ body {
 }
 
 body:has(.popup-shell) {
-  width: 360px;
-  min-width: 360px;
-  max-width: 360px;
+  width: 348px;
+  min-width: 348px;
+  max-width: 348px;
   overflow: hidden;
 }
 
@@ -34,8 +34,8 @@ button:disabled {
 }
 
 .popup-shell {
-  width: 360px;
-  max-width: 360px;
+  width: 348px;
+  max-width: 348px;
   max-height: 560px;
   padding: 14px;
   overflow-y: auto;
@@ -47,17 +47,30 @@ button:disabled {
   padding: 14px;
 }
 
+.popup-shell .brand,
+.popup-shell .panel,
+.popup-shell .panel-body,
+.popup-shell .stack,
+.popup-shell .status,
+.popup-shell .muted {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .popup-shell .btn {
   width: 100%;
 }
 
 .popup-title {
-  display: block;
+  display: -webkit-box;
+  width: 100%;
   max-width: 100%;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   font-size: 13px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
 .popup-url {
@@ -254,14 +267,20 @@ button:disabled {
 }
 
 .rule-created-toast {
-  position: relative;
+  position: fixed;
+  top: 14px;
+  right: 16px;
+  z-index: 20;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  padding: 10px 18px 13px;
+  gap: 10px;
+  width: min(360px, calc(100vw - 32px));
+  padding: 10px 10px 12px 12px;
   background: #eef8f5;
-  border-bottom: 1px solid #cbe8dd;
+  border: 1px solid #cbe8dd;
+  border-radius: 8px;
+  box-shadow: 0 10px 26px rgba(18, 35, 44, 0.16);
   overflow: hidden;
 }
 
@@ -273,7 +292,7 @@ button:disabled {
 
 .rule-created-toast strong {
   color: #176d4b;
-  font-size: 13px;
+  font-size: 12px;
 }
 
 .rule-created-toast span:not(.toast-timer) {
@@ -284,12 +303,19 @@ button:disabled {
   white-space: nowrap;
 }
 
+.rule-created-toast .btn {
+  flex: 0 0 auto;
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
 .toast-timer {
   position: absolute;
   left: 0;
   bottom: 0;
   width: 100%;
-  height: 3px;
+  height: 2px;
   background: #167c80;
   transform-origin: left center;
   animation-name: toast-countdown;
@@ -310,11 +336,13 @@ button:disabled {
 .rule-list {
   display: grid;
   gap: 8px;
+  min-width: 0;
 }
 
 .rule-row {
   display: grid;
   gap: 8px;
+  min-width: 0;
   padding: 12px;
   background: #ffffff;
   border: 1px solid #dbe3e8;
@@ -330,12 +358,33 @@ button:disabled {
   display: flex;
   justify-content: space-between;
   gap: 12px;
+  min-width: 0;
   font-weight: 720;
+}
+
+.rule-name {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rule-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rule-actions {
+  flex-wrap: wrap;
 }
 
 .pill {
   display: inline-flex;
   align-items: center;
+  flex: 0 0 auto;
   min-height: 22px;
   padding: 0 8px;
   border-radius: 999px;

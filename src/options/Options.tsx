@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import '../ui/styles.css';
 import { StorageService } from '../services/StorageService';
 import { createBlankRule } from '../services/RuleFactory';
+import { openOrReuseExtensionPage } from '../shared/extensionPages';
 import type { ApiRule, HttpMethod, RequestLogEntry, RuleActionType, UrlMatchType } from '../shared/types';
 
 const storage = new StorageService();
@@ -96,6 +97,19 @@ function Options() {
     setDraft(nextSelected ?? createBlankRule());
   }
 
+  async function deleteAllRules() {
+    if (rules.length === 0 || !window.confirm(`Delete all ${rules.length} rules? This cannot be undone.`)) {
+      return;
+    }
+
+    await storage.deleteAllRules();
+    setRules([]);
+    setSelectedId(undefined);
+    setDraft(createBlankRule());
+    setErrors([]);
+    setSaveMessage(undefined);
+  }
+
   async function toggleRule(rule: ApiRule) {
     const nextRule = { ...rule, enabled: !rule.enabled, updatedAt: Date.now() };
     const nextRules = await storage.upsertRule(nextRule);
@@ -111,7 +125,7 @@ function Options() {
   }
 
   function openStudio() {
-    void chrome.tabs.create({ url: chrome.runtime.getURL('studio.html') });
+    void openOrReuseExtensionPage('studio.html');
   }
 
   return (
@@ -131,18 +145,21 @@ function Options() {
         <aside className="panel">
           <div className="panel-header">
             <h2>Rules</h2>
-            <span className="pill">{rules.length}</span>
+            <div className="inline">
+              <span className="pill">{rules.length}</span>
+              <button className="btn danger compact" disabled={rules.length === 0} onClick={deleteAllRules}>Delete all</button>
+            </div>
           </div>
           <div className="panel-body rule-list">
             {rules.length === 0 && <div className="muted">No rules yet. Create one to intercept matching responses.</div>}
             {rules.map((rule) => (
               <article className={`rule-row ${rule.id === draft.id ? 'active' : ''}`} key={rule.id}>
                 <div className="rule-title">
-                  <span>{rule.name}</span>
+                  <span className="rule-name" title={rule.name}>{rule.name}</span>
                   <span className="pill">{rule.enabled ? 'On' : 'Off'}</span>
                 </div>
-                <div className="muted">{rule.match.method} · {rule.match.urlType} · {rule.action.type}</div>
-                <div className="inline">
+                <div className="muted rule-meta">{rule.match.method} · {rule.match.urlType} · {rule.action.type}</div>
+                <div className="inline rule-actions">
                   <button className="btn ghost" onClick={() => selectRule(rule)}>Edit</button>
                   <button className="btn ghost" onClick={() => toggleRule(rule)}>{rule.enabled ? 'Disable' : 'Enable'}</button>
                   <button className="btn danger" onClick={() => deleteRule(rule.id)}>Delete</button>

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../ui/styles.css';
 import { MESSAGE_TYPES, type RuntimeResponse } from '../shared/messages';
+import { openOrReuseExtensionPage } from '../shared/extensionPages';
 import type { InterceptionState } from '../shared/types';
 
 interface ActiveTabInfo {
@@ -85,7 +86,7 @@ function Popup() {
   }
 
   function openStudio() {
-    void chrome.tabs.create({ url: chrome.runtime.getURL('studio.html') });
+    void openOrReuseExtensionPage('studio.html');
   }
 
   return (

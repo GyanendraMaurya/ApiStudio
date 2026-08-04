@@ -13,6 +13,7 @@ Root folder:
 - `vite.config.ts`: Vite multi-entry build for popup, options, Studio, background, offscreen, and sandbox.
 - `tsconfig.json`: strict TypeScript configuration.
 - `public/manifest.json`: Manifest V3 extension manifest copied into `dist`.
+- `public/icons/`: Chrome extension icon PNGs and generated source icon.
 - `popup.html`: popup entry HTML.
 - `options.html`: options page entry HTML.
 - `studio.html`: full-page Studio entry HTML.
