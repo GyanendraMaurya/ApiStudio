@@ -4,6 +4,7 @@ import '../ui/styles.css';
 import { StorageService } from '../services/StorageService';
 import { createBlankRule } from '../services/RuleFactory';
 import { openOrReuseExtensionPage } from '../shared/extensionPages';
+import { formatJsonBody, verifyJsonBody } from '../shared/jsonBody';
 import type { ApiRule, HttpMethod, RequestLogEntry, RuleActionType, UrlMatchType } from '../shared/types';
 
 const storage = new StorageService();
@@ -187,8 +188,30 @@ interface RuleEditorProps {
 }
 
 function RuleEditor({ draft, setDraft, errors, saveMessage, onSave }: RuleEditorProps) {
+  const [responseBodyMessage, setResponseBodyMessage] = useState<string>();
+
+  useEffect(() => {
+    setResponseBodyMessage(undefined);
+  }, [draft.id, draft.action.type]);
+
   function update(next: Partial<ApiRule>) {
     setDraft({ ...draft, ...next });
+  }
+
+  function updateResponseBody(responseBody: string) {
+    setResponseBodyMessage(undefined);
+    update({ action: { ...draft.action, responseBody } });
+  }
+
+  function prettyResponseBody() {
+    const result = formatJsonBody(draft.action.responseBody ?? '');
+    if (!result.valid) {
+      setResponseBodyMessage(`Invalid JSON: ${result.error}`);
+      return;
+    }
+
+    updateResponseBody(result.formatted);
+    setResponseBodyMessage('JSON formatted');
   }
 
   return (
@@ -278,11 +301,19 @@ function RuleEditor({ draft, setDraft, errors, saveMessage, onSave }: RuleEditor
 
         {(draft.action.type === 'replaceBody' || draft.action.type === 'customStatus') && (
           <div className="field">
-            <label>Response body</label>
+            <div className="field-label-row">
+              <label>Response body</label>
+              <button className="btn ghost compact" type="button" onClick={prettyResponseBody}>Pretty JSON</button>
+            </div>
             <textarea
               value={draft.action.responseBody ?? ''}
-              onChange={(event) => update({ action: { ...draft.action, responseBody: event.target.value } })}
+              onChange={(event) => updateResponseBody(event.target.value)}
             />
+            {responseBodyMessage && (
+              <span className={responseBodyMessage.startsWith('Invalid') ? 'field-message error' : 'field-message'}>
+                {responseBodyMessage}
+              </span>
+            )}
           </div>
         )}
 
@@ -364,6 +395,12 @@ function validateRule(rule: ApiRule): string[] {
   }
   if ((rule.action.delayMs ?? 0) < 0) {
     errors.push('Delay must be zero or greater.');
+  }
+  if ((rule.action.type === 'replaceBody' || rule.action.type === 'customStatus')) {
+    const result = verifyJsonBody(rule.action.responseBody ?? '');
+    if (!result.valid) {
+      errors.push(`Response body must be valid JSON: ${result.error}`);
+    }
   }
   if (rule.action.type === 'modifyJson' && !rule.action.transformCode?.trim()) {
     errors.push('Transform JavaScript is required.');

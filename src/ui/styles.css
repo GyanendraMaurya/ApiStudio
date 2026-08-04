@@ -184,6 +184,13 @@ button:disabled {
   font-weight: 650;
 }
 
+.field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
 .field input,
 .field select,
 .field textarea {
@@ -233,6 +240,22 @@ button:disabled {
 .btn.inverse {
   color: #f8fbfc;
   border-color: #52636e;
+}
+
+.btn.compact {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.field-message {
+  color: #176d4b;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.field-message.error {
+  color: #842337;
 }
 
 .status {
