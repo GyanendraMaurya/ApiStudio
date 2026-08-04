@@ -344,7 +344,7 @@ button:disabled {
   gap: 8px;
   min-width: 0;
   padding: 12px;
-  background: #ffffff;
+  background: #ffffff; 
   border: 1px solid #dbe3e8;
   border-radius: 8px;
 }
@@ -352,6 +352,7 @@ button:disabled {
 .rule-row.active {
   border-color: #167c80;
   box-shadow: inset 3px 0 0 #167c80;
+  background-color: #167c801c;
 }
 
 .rule-title {

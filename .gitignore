@@ -6,3 +6,7 @@ dist/
 *.log
 coverage/
 .vite/
+dist/options.html
+dist/popup.html
+dist/assets/options.js
+dist/assets/popup.js
