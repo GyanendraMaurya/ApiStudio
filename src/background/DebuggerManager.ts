@@ -260,7 +260,7 @@ export class DebuggerManager {
         responseBodyPreview: this.preview(body),
         originalResponsePreview: this.previewBody(original),
         modifiedResponsePreview: this.preview(body)
-      });
+      }, body);
       return;
     }
 
@@ -293,7 +293,7 @@ export class DebuggerManager {
         responseBodyPreview: this.preview(transformed),
         originalResponsePreview: this.preview(originalText),
         modifiedResponsePreview: this.preview(transformed)
-      });
+      }, transformed);
       return;
     }
 
@@ -366,13 +366,14 @@ export class DebuggerManager {
       durationMs: Date.now() - startedAt,
       responseBodyPreview: this.preview(originalText),
       originalResponsePreview: this.preview(originalText)
-    });
+    }, originalText);
   }
 
   private async log(
     tabId: number,
     request: FetchRequest,
-    data: Pick<RequestLogEntry, 'result' | 'error' | 'requestId' | 'statusCode' | 'durationMs' | 'responseBodyPreview' | 'originalResponsePreview' | 'modifiedResponsePreview'> & { rule?: ApiRule }
+    data: Pick<RequestLogEntry, 'result' | 'error' | 'requestId' | 'statusCode' | 'durationMs' | 'responseBodyPreview' | 'originalResponsePreview' | 'modifiedResponsePreview'> & { rule?: ApiRule },
+    fullBody?: string
   ): Promise<void> {
     await this.storage.addLog({
       id: createId('log'),
@@ -391,11 +392,13 @@ export class DebuggerManager {
       result: data.result,
       error: data.error,
       createdAt: Date.now()
-    });
+    }, fullBody);
   }
 
+  // Previews are only for quick display. The full body (when small enough) is stored separately
+  // via StorageService.addLog, and responseBodySize tells the UI when a preview is partial.
   private preview(body: string): string {
-    return body.length > RESPONSE_PREVIEW_LIMIT ? `${body.slice(0, RESPONSE_PREVIEW_LIMIT)}\n...` : body;
+    return body.length > RESPONSE_PREVIEW_LIMIT ? body.slice(0, RESPONSE_PREVIEW_LIMIT) : body;
   }
 
   private previewBody(body: ResponseBodyResult): string {

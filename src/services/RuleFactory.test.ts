@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createRuleFromLog } from './RuleFactory';
+import { createRuleFromLog, isPreviewTruncated } from './RuleFactory';
 import type { RequestLogEntry } from '../shared/types';
 
 function log(overrides: Partial<RequestLogEntry> = {}): RequestLogEntry {
@@ -35,6 +35,23 @@ describe('RuleFactory', () => {
 
     expect(rule.action.responseBody).toBe('{\n  "missing": true\n}');
     expect(rule.action.statusCode).toBe(404);
+  });
+
+  it('uses the full body instead of a truncated preview', () => {
+    const full = '{"items":[1,2,3]}';
+    const rule = createRuleFromLog(log({ responseBodyPreview: '{"items":[1,', responseBodySize: full.length }), full);
+
+    expect(rule.action.responseBody).toBe('{\n  "items": [\n    1,\n    2,\n    3\n  ]\n}');
+  });
+
+  it('never uses a truncated preview as the body', () => {
+    expect(createRuleFromLog(log({ responseBodyPreview: '{"items":[1,', responseBodySize: 5000 })).action.responseBody).toBe('{\n  "ok": true\n}');
+    expect(createRuleFromLog(log({ responseBodyPreview: '{"items":[1,\n...' })).action.responseBody).toBe('{\n  "ok": true\n}');
+  });
+
+  it('detects truncated previews', () => {
+    expect(isPreviewTruncated(log({ responseBodyPreview: 'abc', responseBodySize: 10 }))).toBe(true);
+    expect(isPreviewTruncated(log({ responseBodyPreview: 'abc', responseBodySize: 3 }))).toBe(false);
   });
 
   it('falls back to ANY for non-standard methods', () => {

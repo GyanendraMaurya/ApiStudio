@@ -27,7 +27,20 @@ export function createBlankRule(): ApiRule {
   };
 }
 
-export function createRuleFromLog(log: RequestLogEntry): ApiRule {
+const PLACEHOLDER_BODY = '{\n  "ok": true\n}';
+
+/** True when the log's preview is only part of the response body. */
+export function isPreviewTruncated(log: RequestLogEntry): boolean {
+  const preview = log.responseBodyPreview ?? '';
+  // Older entries marked truncation with a trailing "\n...".
+  return (log.responseBodySize ?? 0) > preview.length || preview.endsWith('\n...');
+}
+
+/**
+ * Builds a starter rule from a logged request. Pass the full response body when it is available;
+ * a truncated preview is never used as a body because it would be invalid JSON.
+ */
+export function createRuleFromLog(log: RequestLogEntry, fullBody?: string): ApiRule {
   const now = Date.now();
   const url = safeRuleUrl(log.url);
 
@@ -42,7 +55,7 @@ export function createRuleFromLog(log: RequestLogEntry): ApiRule {
     },
     action: {
       type: 'replaceBody',
-      responseBody: log.responseBodyPreview ? prettyJsonPreview(log.responseBodyPreview) : '{\n  "ok": true\n}',
+      responseBody: starterBody(log, fullBody),
       statusCode: log.statusCode ?? 200,
       delayMs: 0,
       transformCode: 'return input;'
@@ -50,6 +63,11 @@ export function createRuleFromLog(log: RequestLogEntry): ApiRule {
     createdAt: now,
     updatedAt: now
   };
+}
+
+function starterBody(log: RequestLogEntry, fullBody?: string): string {
+  const source = fullBody ?? (isPreviewTruncated(log) ? undefined : log.responseBodyPreview);
+  return source ? prettyJsonPreview(source) : PLACEHOLDER_BODY;
 }
 
 function toRuleMethod(method: string): HttpMethod {

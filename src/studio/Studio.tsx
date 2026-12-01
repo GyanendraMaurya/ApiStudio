@@ -1,7 +1,7 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../ui/styles.css';
-import { createRuleFromLog } from '../services/RuleFactory';
+import { createRuleFromLog, isPreviewTruncated } from '../services/RuleFactory';
 import { StorageService } from '../services/StorageService';
 import { openOrReuseExtensionPage } from '../shared/extensionPages';
 import { prettyJsonPreview } from '../shared/jsonBody';
@@ -22,6 +22,8 @@ const RESULT_LABELS: Record<RequestLogEntry['result'], string> = {
   error: 'Error'
 };
 const LEGEND: RequestLogEntry['result'][] = ['fulfilled', 'continued', 'blocked', 'discovered', 'error'];
+// Rendering a multi-megabyte <pre> is slow; show this much and offer Copy for the rest.
+const MAX_DISPLAY_CHARS = 200_000;
 
 function Studio() {
   const [logs, setLogs] = useState<RequestLogEntry[]>([]);
@@ -81,7 +83,18 @@ function Studio() {
   }
 
   async function createRule(log: RequestLogEntry) {
-    const rule = createRuleFromLog(log);
+    const fullBody = log.responseBodyStored ? await storage.getResponseBody(log.id) : undefined;
+    if (fullBody === undefined && isPreviewTruncated(log)) {
+      const size = log.responseBodySize ? ` (${formatSize(log.responseBodySize)})` : '';
+      const proceed = window.confirm(
+        `The full response${size} is too large to keep, or is older than the stored history, so it can't be copied into the rule.\n\n` +
+        'Create the rule with a placeholder body? You can paste the real response into it afterwards.'
+      );
+      if (!proceed) {
+        return;
+      }
+    }
+    const rule = createRuleFromLog(log, fullBody);
     await storage.upsertRule(rule);
     await openOrReuseExtensionPage(`options.html?ruleId=${encodeURIComponent(rule.id)}`, 'options.html');
   }
@@ -222,8 +235,28 @@ function RequestDetails({
   onCreateRule: (log: RequestLogEntry) => void;
   onOpenRule: (ruleId: string) => void;
 }) {
-  const mainPreview = log?.modifiedResponsePreview ?? log?.responseBodyPreview;
+  const [fullBody, setFullBody] = useState<{ logId: string; text: string }>();
+
+  useEffect(() => {
+    if (!log?.responseBodyStored) {
+      return;
+    }
+    let cancelled = false;
+    void storage.getResponseBody(log.id).then((text) => {
+      if (!cancelled && text !== undefined) {
+        setFullBody({ logId: log.id, text });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [log?.id, log?.responseBodyStored]);
+
+  const loadedFullBody = fullBody && fullBody.logId === log?.id ? fullBody.text : undefined;
+  const mainPreview = loadedFullBody ?? log?.modifiedResponsePreview ?? log?.responseBodyPreview;
   const prettyMain = useMemo(() => (mainPreview ? prettyJsonPreview(mainPreview) : undefined), [mainPreview]);
+  const partial = Boolean(log && !loadedFullBody && isPreviewTruncated(log));
+  const displayMain = prettyMain && prettyMain.length > MAX_DISPLAY_CHARS ? prettyMain.slice(0, MAX_DISPLAY_CHARS) : prettyMain;
   const originalPreview = log?.modifiedResponsePreview ? log.originalResponsePreview : undefined;
   const prettyOriginal = useMemo(() => (originalPreview ? prettyJsonPreview(originalPreview) : undefined), [originalPreview]);
 
@@ -272,7 +305,16 @@ function RequestDetails({
             <label>{log.modifiedResponsePreview ? 'Response sent to the page' : 'Response'}</label>
             {prettyMain && <CopyButton text={prettyMain} />}
           </div>
-          <pre className="preview-box">{prettyMain ?? 'No response stored for this request.'}</pre>
+          {partial && (
+            <span className="field-hint">
+              Showing the first {formatSize(log.responseBodyPreview?.length ?? 0)}
+              {log.responseBodySize ? ` of ${formatSize(log.responseBodySize)}` : ''}. The full response was too large to keep.
+            </span>
+          )}
+          {displayMain !== prettyMain && (
+            <span className="field-hint">Showing the first {formatSize(MAX_DISPLAY_CHARS)}. Copy gets the whole response.</span>
+          )}
+          <pre className="preview-box">{displayMain ?? 'No response stored for this request.'}</pre>
         </div>
 
         {prettyOriginal && (
@@ -287,6 +329,10 @@ function RequestDetails({
       </div>
     </section>
   );
+}
+
+function formatSize(chars: number): string {
+  return chars >= 1_000_000 ? `${(chars / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(chars / 1000))} KB`;
 }
 
 function formatTime(value: number): string {

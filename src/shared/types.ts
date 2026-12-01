@@ -54,6 +54,10 @@ export interface RequestLogEntry {
   responseBodyPreview?: string;
   originalResponsePreview?: string;
   modifiedResponsePreview?: string;
+  /** Character length of the full body behind responseBodyPreview (the preview may be shorter). */
+  responseBodySize?: number;
+  /** True while the full body is kept in storage under responseBodyKey(id). */
+  responseBodyStored?: boolean;
   ruleId?: string;
   ruleName?: string;
   actionType?: RuleActionType;

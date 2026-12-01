@@ -74,10 +74,20 @@ Current storage shape:
   rules: ApiRule[];
   tabStates: Record<string, InterceptionState>;
   logs: RequestLogEntry[];
+  studioSettings: StudioSettings;
+  // One key per log entry whose full body is kept (see below).
+  [`responseBody:${logId}`]: string;
 }
 ```
 
-Rules are user configuration. Tab states track whether a tab is enabled/attached. Studio settings store UI/runtime options such as Discover mode. Logs keep the latest 100 request events. Request logs may include status code, duration, original response preview, modified response preview, matched rule, and action metadata. Response previews are capped so the extension does not store large bodies.
+Rules are user configuration. Tab states track whether a tab is enabled/attached. Studio settings store UI/runtime options such as Discover mode. Logs keep the latest 100 request events. Request logs may include status code, duration, original response preview, modified response preview, matched rule, and action metadata. Response previews are capped at 8,000 characters for quick display.
+
+Full response bodies are stored separately so rules created from large responses get the complete, valid JSON instead of a truncated preview:
+
+- `StorageService.addLog(entry, fullBody)` keeps the body under `responseBody:<logId>` when it is at most 1,000,000 characters (`MAX_STORED_BODY_CHARS`), and sets `responseBodySize` / `responseBodyStored` on the log entry.
+- Kept bodies share a 4,000,000-character budget (`MAX_TOTAL_STORED_BODY_CHARS`); the oldest are dropped first. Bodies are also removed when their log entry leaves the 100-entry history or the log is cleared. If a write hits the storage quota, the entry is saved without its body.
+- Bodies use their own keys (not inside `logs`) so log updates and `storage.onChanged` payloads stay small, and `getSnapshot()` never loads them. Studio reads a body only for the selected request.
+- When the full body is not available, Studio says the response is partial and "Create rule" asks before using a placeholder body. `createRuleFromLog` never uses a truncated preview as a rule body.
 
 ## Rule Engine
 
