@@ -81,6 +81,9 @@ Shared types and utilities.
 - `types.ts`: rule, action, storage, log, and tab state types.
 - `messages.ts`: runtime message constants and response types.
 - `base64.ts`: UTF-8 safe base64 helpers and ID helper.
+- `jsonBody.ts`: JSON body validation, format, minify, and preview pretty-printing built on `jsonc-parser` (token based, so number literals and key order are preserved).
+- `jsonBody.test.ts`: JSON body helper tests.
+- `extensionPages.ts`: opens or reuses extension pages in a tab.
 
 ```text
 src/offscreen

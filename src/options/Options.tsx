@@ -1,15 +1,26 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../ui/styles.css';
 import { StorageService } from '../services/StorageService';
 import { createBlankRule } from '../services/RuleFactory';
 import { openOrReuseExtensionPage } from '../shared/extensionPages';
-import { formatJsonBody, verifyJsonBody } from '../shared/jsonBody';
+import { formatJsonBody, minifyJsonBody, verifyJsonBody, type JsonFormatResult, type JsonIndent } from '../shared/jsonBody';
 import type { ApiRule, HttpMethod, RequestLogEntry, RuleActionType, UrlMatchType } from '../shared/types';
 
 const storage = new StorageService();
 const METHODS: HttpMethod[] = ['ANY', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
 const ACTIONS: RuleActionType[] = ['replaceBody', 'modifyJson', 'customStatus', 'delay', 'block'];
+const JSON_INDENT_KEY = 'apiStudio.jsonIndent';
+const JSON_INDENTS: { value: JsonIndent; label: string }[] = [
+  { value: 2, label: '2 spaces' },
+  { value: 4, label: '4 spaces' },
+  { value: 'tab', label: 'Tabs' }
+];
+
+function loadJsonIndent(): JsonIndent {
+  const stored = localStorage.getItem(JSON_INDENT_KEY);
+  return JSON_INDENTS.find((option) => String(option.value) === stored)?.value ?? 2;
+}
 
 function Options() {
   const [rules, setRules] = useState<ApiRule[]>([]);
@@ -188,7 +199,9 @@ interface RuleEditorProps {
 }
 
 function RuleEditor({ draft, setDraft, errors, saveMessage, onSave }: RuleEditorProps) {
-  const [responseBodyMessage, setResponseBodyMessage] = useState<string>();
+  const [responseBodyMessage, setResponseBodyMessage] = useState<{ text: string; error: boolean }>();
+  const [jsonIndent, setJsonIndent] = useState<JsonIndent>(loadJsonIndent);
+  const responseBodyRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     setResponseBodyMessage(undefined);
@@ -203,15 +216,49 @@ function RuleEditor({ draft, setDraft, errors, saveMessage, onSave }: RuleEditor
     update({ action: { ...draft.action, responseBody } });
   }
 
-  function prettyResponseBody() {
-    const result = formatJsonBody(draft.action.responseBody ?? '');
+  function applyJsonResult(result: JsonFormatResult, successText: string) {
     if (!result.valid) {
-      setResponseBodyMessage(`Invalid JSON: ${result.error}`);
+      setResponseBodyMessage({ text: `Invalid JSON: ${result.error}`, error: true });
+      const textarea = responseBodyRef.current;
+      textarea?.focus();
+      textarea?.setSelectionRange(result.offset, result.offset);
       return;
     }
 
     updateResponseBody(result.formatted);
-    setResponseBodyMessage('JSON formatted');
+    const cleanedNote = result.cleaned ? ' (removed comments / trailing commas)' : '';
+    setResponseBodyMessage({ text: successText + cleanedNote, error: false });
+  }
+
+  function formatResponseBody(indent = jsonIndent) {
+    applyJsonResult(formatJsonBody(draft.action.responseBody ?? '', indent), 'JSON formatted');
+  }
+
+  function minifyResponseBody() {
+    applyJsonResult(minifyJsonBody(draft.action.responseBody ?? ''), 'JSON minified');
+  }
+
+  function changeJsonIndent(indent: JsonIndent) {
+    setJsonIndent(indent);
+    localStorage.setItem(JSON_INDENT_KEY, String(indent));
+    if (draft.action.responseBody?.trim()) {
+      formatResponseBody(indent);
+    }
+  }
+
+  // Auto-format when a paste replaces the whole body (empty field or everything selected).
+  function handleResponseBodyPaste(event: React.ClipboardEvent<HTMLTextAreaElement>) {
+    const textarea = event.currentTarget;
+    const replacesAll = textarea.selectionStart === 0 && textarea.selectionEnd === textarea.value.length;
+    if (!replacesAll) {
+      return;
+    }
+
+    const result = formatJsonBody(event.clipboardData.getData('text'), jsonIndent);
+    if (result.valid) {
+      event.preventDefault();
+      applyJsonResult(result, 'Pasted JSON formatted');
+    }
   }
 
   return (
@@ -303,15 +350,36 @@ function RuleEditor({ draft, setDraft, errors, saveMessage, onSave }: RuleEditor
           <div className="field">
             <div className="field-label-row">
               <label>Response body</label>
-              <button className="btn ghost compact" type="button" onClick={prettyResponseBody}>Pretty JSON</button>
+              <div className="json-toolbar">
+                <select
+                  className="compact"
+                  aria-label="JSON indentation"
+                  value={String(jsonIndent)}
+                  onChange={(event) => changeJsonIndent(JSON_INDENTS.find((option) => String(option.value) === event.target.value)!.value)}
+                >
+                  {JSON_INDENTS.map((option) => <option value={String(option.value)} key={option.label}>{option.label}</option>)}
+                </select>
+                <button className="btn ghost compact" type="button" onClick={() => formatResponseBody()}>Format</button>
+                <button className="btn ghost compact" type="button" onClick={minifyResponseBody}>Minify</button>
+              </div>
             </div>
             <textarea
+              ref={responseBodyRef}
+              className="code-input"
+              spellCheck={false}
               value={draft.action.responseBody ?? ''}
               onChange={(event) => updateResponseBody(event.target.value)}
+              onPaste={handleResponseBodyPaste}
+              onKeyDown={(event) => {
+                if (event.key.toLowerCase() === 'f' && event.shiftKey && (event.metaKey || event.ctrlKey || event.altKey)) {
+                  event.preventDefault();
+                  formatResponseBody();
+                }
+              }}
             />
             {responseBodyMessage && (
-              <span className={responseBodyMessage.startsWith('Invalid') ? 'field-message error' : 'field-message'}>
-                {responseBodyMessage}
+              <span className={responseBodyMessage.error ? 'field-message error' : 'field-message'}>
+                {responseBodyMessage.text}
               </span>
             )}
           </div>

@@ -5,6 +5,7 @@ import { createRuleFromLog } from '../services/RuleFactory';
 import { StorageService } from '../services/StorageService';
 import { openOrReuseExtensionPage } from '../shared/extensionPages';
 import type { RequestLogEntry, StudioSettings } from '../shared/types';
+import { prettyJsonPreview } from '../shared/jsonBody';
 
 const storage = new StorageService();
 
@@ -205,13 +206,13 @@ function RequestDetails({
 
         <div className="field">
           <label>{log.modifiedResponsePreview ? 'Modified response preview' : 'Response preview'}</label>
-          <pre className="preview-box">{log.modifiedResponsePreview ?? log.responseBodyPreview ?? 'No response preview stored for this request.'}</pre>
+          <pre className="preview-box">{prettyJsonPreview(log.modifiedResponsePreview ?? log.responseBodyPreview ?? 'No response preview stored for this request.')}</pre>
         </div>
 
         {log.originalResponsePreview && log.modifiedResponsePreview && (
           <div className="field">
             <label>Original response preview</label>
-            <pre className="preview-box compact">{log.originalResponsePreview}</pre>
+            <pre className="preview-box compact">{prettyJsonPreview(log.originalResponsePreview)}</pre>
           </div>
         )}
       </div>

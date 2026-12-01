@@ -104,7 +104,7 @@ At response stage:
 - `delay` waits and then continues the original response.
 - `replaceBody` and `customStatus` read the original response body, fulfill the modified response, and log original/modified previews.
 - `modifyJson` reads the original body, transforms JSON in the sandbox flow, fulfills with transformed JSON, and logs original/modified previews.
-- Fulfilled responses store small previews for inspection and rule creation.
+- Fulfilled responses store small previews for inspection and rule creation. Studio pretty-prints JSON previews for display only (truncated or non-JSON previews are shown raw); stored previews are unchanged.
 
 `Fetch.fulfillRequest` requires base64-encoded response bodies, handled by `src/shared/base64.ts`.
 

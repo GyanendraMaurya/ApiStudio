@@ -1,4 +1,5 @@
 import { createId } from '../shared/base64';
+import { prettyJsonPreview } from '../shared/jsonBody';
 import type { ApiRule, HttpMethod, RequestLogEntry } from '../shared/types';
 
 const HTTP_METHODS: HttpMethod[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
@@ -41,7 +42,7 @@ export function createRuleFromLog(log: RequestLogEntry): ApiRule {
     },
     action: {
       type: 'replaceBody',
-      responseBody: log.responseBodyPreview ?? '{\n  "ok": true\n}',
+      responseBody: log.responseBodyPreview ? prettyJsonPreview(log.responseBodyPreview) : '{\n  "ok": true\n}',
       statusCode: log.statusCode ?? 200,
       delayMs: 0,
       transformCode: 'return input;'

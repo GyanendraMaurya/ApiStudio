@@ -33,7 +33,7 @@ describe('RuleFactory', () => {
   it('uses the response preview and status code as the starter response', () => {
     const rule = createRuleFromLog(log({ statusCode: 404, responseBodyPreview: '{"missing":true}' }));
 
-    expect(rule.action.responseBody).toBe('{"missing":true}');
+    expect(rule.action.responseBody).toBe('{\n  "missing": true\n}');
     expect(rule.action.statusCode).toBe(404);
   });
 

@@ -33,6 +33,7 @@ Use `rg` to search before assuming where code lives.
 - Logs: latest 100 entries in extension local storage.
 - Studio page: full-tab request inspector backed by local request logs.
 - Discover mode: opt-in unmatched Fetch/XHR capture for creating rules from real traffic.
+- JSON body formatting: `jsonc-parser` (MIT) via `src/shared/jsonBody.ts`. Never round-trip bodies through `JSON.parse`/`JSON.stringify` for display or formatting; it rounds large numbers such as 64-bit IDs. Format/minify accept comments and trailing commas and strip them; saving still requires strict JSON because the stored body is served as-is.
 
 ## Common Workflows
 
