@@ -1,8 +1,9 @@
 import { RuleEngine } from '../services/RuleEngine';
-import { StorageService } from '../services/StorageService';
+import { MAX_STORED_BODY_CHARS, StorageService } from '../services/StorageService';
 import { createId, fromBase64, toBase64 } from '../shared/base64';
-import type { ApiRule, RequestLogEntry, RuleAction } from '../shared/types';
+import type { ApiRule, RequestLogEntry, RuleAction, StudioSettings } from '../shared/types';
 import { attachDebugger, detachDebugger, sendDebuggerCommand } from './chromeAsync';
+import { LogWriter } from './LogWriter';
 import { TransformSandboxClient } from './TransformSandboxClient';
 
 interface FetchRequest {
@@ -35,15 +36,38 @@ type PendingResponseAction =
   | { mode: 'discover'; startedAt: number };
 
 const RESPONSE_PREVIEW_LIMIT = 8_000;
+// Discover only reads bodies that can become a JSON/text rule; others are passed straight through.
+const READABLE_CONTENT_TYPE = /json|text|xml|javascript|graphql|x-www-form-urlencoded/i;
 
 export class DebuggerManager {
   private readonly attachedTabs = new Set<number>();
   private readonly pendingResponses = new Map<string, PendingResponseAction>();
+  private readonly logWriter: LogWriter;
+  // In-memory copies of storage, refreshed by storage.onChanged. Every paused request reads these,
+  // so they must not hit chrome.storage. They are rebuilt lazily after the service worker restarts.
+  private engine?: Promise<RuleEngine>;
+  private settings?: Promise<StudioSettings>;
+  private readonly reportedRuleErrors = new Set<string>();
 
   constructor(
     private readonly storage = new StorageService(),
     private readonly sandbox = new TransformSandboxClient()
   ) {
+    this.logWriter = new LogWriter(storage);
+
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName !== 'local') {
+        return;
+      }
+      if (changes.rules) {
+        this.engine = Promise.resolve(new RuleEngine(changes.rules.newValue ?? []));
+        this.reportedRuleErrors.clear();
+      }
+      if (changes.studioSettings?.newValue) {
+        this.settings = Promise.resolve(changes.studioSettings.newValue);
+      }
+    });
+
     chrome.debugger.onEvent.addListener((source, method, params) => {
       if (typeof source.tabId !== 'number' || method !== 'Fetch.requestPaused') {
         return;
@@ -143,7 +167,7 @@ export class DebuggerManager {
         await this.handleRequestStage(tabId, event);
       }
     } catch (error) {
-      await this.log(tabId, event.request, {
+      this.log(tabId, event.request, {
         requestId: event.requestId,
         result: 'error',
         error: error instanceof Error ? error.message : String(error)
@@ -159,15 +183,19 @@ export class DebuggerManager {
       return;
     }
 
-    const rules = await this.storage.getRules();
-    const match = new RuleEngine(rules).findFirstMatch(event.request.url, event.request.method);
+    const engine = await this.getRuleEngine();
+    const match = engine.findFirstMatch(event.request.url, event.request.method);
 
+    // Report each broken rule once per rules change, not on every request.
     for (const error of match.errors) {
-      await this.log(tabId, event.request, { result: 'error', error });
+      if (!this.reportedRuleErrors.has(error)) {
+        this.reportedRuleErrors.add(error);
+        this.log(tabId, event.request, { result: 'error', error });
+      }
     }
 
     if (!match.rule) {
-      const settings = await this.storage.getStudioSettings();
+      const settings = await this.getSettings();
       if (!settings.discoverEnabled) {
         await this.continueRequest(tabId, event.requestId);
         return;
@@ -184,17 +212,17 @@ export class DebuggerManager {
     const { rule } = match;
 
     if (rule.action.type === 'block') {
-      await this.log(tabId, event.request, {
-        requestId: event.requestId,
-        rule,
-        result: 'blocked',
-        durationMs: 0
-      });
       // Fetch.failRequest tells CDP to fail the paused request before it leaves
       // the browser network stack. This is the MVP blocking behavior.
       await sendDebuggerCommand<unknown>({ tabId }, 'Fetch.failRequest', {
         requestId: event.requestId,
         errorReason: 'BlockedByClient'
+      });
+      this.log(tabId, event.request, {
+        requestId: event.requestId,
+        rule,
+        result: 'blocked',
+        durationMs: 0
       });
       return;
     }
@@ -234,14 +262,14 @@ export class DebuggerManager {
     }
 
     if (action.type === 'delay') {
-      await this.log(tabId, event.request, {
+      await this.continueRequest(tabId, event.requestId);
+      this.log(tabId, event.request, {
         requestId: event.requestId,
         rule,
         result: 'fulfilled',
         statusCode,
         durationMs: Date.now() - pending.startedAt
       });
-      await this.continueRequest(tabId, event.requestId);
       return;
     }
 
@@ -251,15 +279,14 @@ export class DebuggerManager {
       const original = await this.getResponseBody(tabId, event.requestId);
       const body = action.responseBody ?? '';
       await this.fulfill(tabId, event.requestId, statusCode, headers, body);
-      await this.log(tabId, event.request, {
+      this.log(tabId, event.request, {
         requestId: event.requestId,
         rule,
         result: 'fulfilled',
         statusCode,
         durationMs: Date.now() - pending.startedAt,
         responseBodyPreview: this.preview(body),
-        originalResponsePreview: this.previewBody(original),
-        modifiedResponsePreview: this.preview(body)
+        originalResponsePreview: this.previewBody(original)
       }, body);
       return;
     }
@@ -272,7 +299,7 @@ export class DebuggerManager {
         transformed = await this.transformJson(originalText, action);
       } catch (error) {
         await this.fulfillOriginal(tabId, event.requestId, event.responseStatusCode ?? 200, event.responseHeaders ?? [], original);
-        await this.log(tabId, event.request, {
+        this.log(tabId, event.request, {
           requestId: event.requestId,
           rule,
           result: 'error',
@@ -284,15 +311,14 @@ export class DebuggerManager {
         return;
       }
       await this.fulfill(tabId, event.requestId, statusCode, headers, transformed);
-      await this.log(tabId, event.request, {
+      this.log(tabId, event.request, {
         requestId: event.requestId,
         rule,
         result: 'fulfilled',
         statusCode,
         durationMs: Date.now() - pending.startedAt,
         responseBodyPreview: this.preview(transformed),
-        originalResponsePreview: this.preview(originalText),
-        modifiedResponsePreview: this.preview(transformed)
+        originalResponsePreview: this.preview(originalText)
       }, transformed);
       return;
     }
@@ -355,27 +381,74 @@ export class DebuggerManager {
   private async handleDiscoverResponse(tabId: number, event: FetchRequestPausedEvent, startedAt: number): Promise<void> {
     const statusCode = event.responseStatusCode ?? 200;
     const headers = event.responseHeaders ?? [];
-    const original = await this.getResponseBody(tabId, event.requestId);
-    const originalText = this.responseBodyToText(original);
+    const contentType = this.header(headers, 'content-type') ?? '';
+    const contentLength = Number(this.header(headers, 'content-length'));
 
+    // Reading a body means Chrome hands it to us and we send it back, so skip bodies that could
+    // not become a rule (binary) or that are too large to keep anyway.
+    const readable = !contentType || READABLE_CONTENT_TYPE.test(contentType);
+    if (!readable || contentLength > MAX_STORED_BODY_CHARS) {
+      await this.continueRequest(tabId, event.requestId);
+      this.log(tabId, event.request, {
+        requestId: event.requestId,
+        result: 'discovered',
+        statusCode,
+        durationMs: Date.now() - startedAt,
+        responseBodySize: readable && contentLength > 0 ? contentLength : undefined
+      });
+      return;
+    }
+
+    const original = await this.getResponseBody(tabId, event.requestId);
     await this.fulfillOriginal(tabId, event.requestId, statusCode, headers, original);
-    await this.log(tabId, event.request, {
+    const originalText = this.responseBodyToText(original);
+    this.log(tabId, event.request, {
       requestId: event.requestId,
       result: 'discovered',
       statusCode,
       durationMs: Date.now() - startedAt,
-      responseBodyPreview: this.preview(originalText),
-      originalResponsePreview: this.preview(originalText)
+      responseBodyPreview: this.preview(originalText)
     }, originalText);
   }
 
-  private async log(
+  private header(headers: HeaderEntry[], name: string): string | undefined {
+    return headers.find((header) => header.name.toLowerCase() === name)?.value;
+  }
+
+  private getRuleEngine(): Promise<RuleEngine> {
+    if (!this.engine) {
+      const loading = this.storage.getRules().then((rules) => new RuleEngine(rules));
+      loading.catch(() => {
+        if (this.engine === loading) {
+          this.engine = undefined; // retry on the next request instead of caching the failure
+        }
+      });
+      this.engine = loading;
+    }
+    return this.engine;
+  }
+
+  private getSettings(): Promise<StudioSettings> {
+    if (!this.settings) {
+      const loading = this.storage.getStudioSettings();
+      loading.catch(() => {
+        if (this.settings === loading) {
+          this.settings = undefined;
+        }
+      });
+      this.settings = loading;
+    }
+    return this.settings;
+  }
+
+  /** Queues a log entry; never awaited, so requests are not held up by storage writes. */
+  private log(
     tabId: number,
     request: FetchRequest,
-    data: Pick<RequestLogEntry, 'result' | 'error' | 'requestId' | 'statusCode' | 'durationMs' | 'responseBodyPreview' | 'originalResponsePreview' | 'modifiedResponsePreview'> & { rule?: ApiRule },
+    data: Pick<RequestLogEntry, 'result' | 'error' | 'requestId' | 'statusCode' | 'durationMs' | 'responseBodyPreview' | 'originalResponsePreview' | 'modifiedResponsePreview' | 'responseBodySize'> & { rule?: ApiRule },
     fullBody?: string
-  ): Promise<void> {
-    await this.storage.addLog({
+  ): void {
+    this.logWriter.add({
       id: createId('log'),
       requestId: data.requestId,
       tabId,
@@ -386,6 +459,7 @@ export class DebuggerManager {
       responseBodyPreview: data.responseBodyPreview,
       originalResponsePreview: data.originalResponsePreview,
       modifiedResponsePreview: data.modifiedResponsePreview,
+      responseBodySize: data.responseBodySize,
       ruleId: data.rule?.id,
       ruleName: data.rule?.name,
       actionType: data.rule?.action.type,

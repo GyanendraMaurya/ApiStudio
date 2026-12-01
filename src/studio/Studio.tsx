@@ -143,7 +143,7 @@ function Studio() {
             <button type="button" aria-label="Clear rule filter" onClick={clearRuleFilter}>×</button>
           </span>
         )}
-        <label className={`discover-toggle ${settings.discoverEnabled ? 'active' : ''}`} title="Capture unmatched Fetch/XHR responses so you can create rules from real traffic. Leave off when you don't need it.">
+        <label className={`discover-toggle ${settings.discoverEnabled ? 'active' : ''}`} title="Capture Fetch/XHR responses that no rule matches, so you can create rules from real traffic.">
           <input type="checkbox" checked={settings.discoverEnabled} onChange={toggleDiscover} />
           Discover unmatched requests
         </label>
@@ -253,11 +253,14 @@ function RequestDetails({
   }, [log?.id, log?.responseBodyStored]);
 
   const loadedFullBody = fullBody && fullBody.logId === log?.id ? fullBody.text : undefined;
+  // New entries keep the sent body in responseBodyPreview; older ones may also have modifiedResponsePreview.
   const mainPreview = loadedFullBody ?? log?.modifiedResponsePreview ?? log?.responseBodyPreview;
   const prettyMain = useMemo(() => (mainPreview ? prettyJsonPreview(mainPreview) : undefined), [mainPreview]);
   const partial = Boolean(log && !loadedFullBody && isPreviewTruncated(log));
   const displayMain = prettyMain && prettyMain.length > MAX_DISPLAY_CHARS ? prettyMain.slice(0, MAX_DISPLAY_CHARS) : prettyMain;
-  const originalPreview = log?.modifiedResponsePreview ? log.originalResponsePreview : undefined;
+  const originalPreview = log?.originalResponsePreview && log.originalResponsePreview !== log.responseBodyPreview
+    ? log.originalResponsePreview
+    : undefined;
   const prettyOriginal = useMemo(() => (originalPreview ? prettyJsonPreview(originalPreview) : undefined), [originalPreview]);
 
   if (!log) {
@@ -302,13 +305,14 @@ function RequestDetails({
 
         <div className="field preview-field">
           <div className="field-label-row">
-            <label>{log.modifiedResponsePreview ? 'Response sent to the page' : 'Response'}</label>
+            <label>{log.result === 'fulfilled' && log.ruleId ? 'Response sent to the page' : 'Response'}</label>
             {prettyMain && <CopyButton text={prettyMain} />}
           </div>
           {partial && (
             <span className="field-hint">
-              Showing the first {formatSize(log.responseBodyPreview?.length ?? 0)}
-              {log.responseBodySize ? ` of ${formatSize(log.responseBodySize)}` : ''}. The full response was too large to keep.
+              {log.responseBodyPreview
+                ? `Showing the first ${formatSize(log.responseBodyPreview.length)}${log.responseBodySize ? ` of ${formatSize(log.responseBodySize)}` : ''}. The full response was too large to keep.`
+                : `The response${log.responseBodySize ? ` (${formatSize(log.responseBodySize)})` : ''} was too large to capture.`}
             </span>
           )}
           {displayMain !== prettyMain && (

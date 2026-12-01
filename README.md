@@ -25,13 +25,12 @@ Normal workflow:
 
 Rule discovery workflow:
 
-1. Open Studio.
-2. Turn on Discover requests.
+1. Enable interception for the tab from the toolbar popup.
+2. Open Studio. "Discover unmatched requests" is on by default.
 3. Use the website normally.
 4. Click a discovered API request.
-5. Create a starter rule from that real response.
-6. Use the temporary Open rule button to jump straight into editing it.
-7. Turn Discover requests off again to keep the timeline clean.
+5. Create a starter rule from that real response; the Rules page opens on it.
+6. Optionally turn Discover off in Studio once your rules are set up, to keep the timeline focused on matched requests.
 
 ## Read This First
 
@@ -67,11 +66,13 @@ Load the extension once:
 /Users/gyanendramaurya/Desktop/projects/ApiStudio/dist
 ```
 
-For day-to-day changes, keep Vite building in watch mode:
+For day-to-day changes, keep Vite building in watch mode (development build with source maps):
 
 ```bash
 npm run watch
 ```
+
+`npm run build` makes the smaller release build without source maps.
 
 Then:
 

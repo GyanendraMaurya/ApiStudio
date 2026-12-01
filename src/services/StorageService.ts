@@ -35,6 +35,8 @@ export const DEFAULT_STORAGE: AppStorageSnapshot = {
   tabStates: {},
   logs: [],
   studioSettings: {
+    // On by default so first-time users see traffic in Studio right away. Capture cost is kept low by
+    // only reading text-like bodies and logging off the request path (see DebuggerManager).
     discoverEnabled: true
   }
 };
@@ -117,31 +119,47 @@ export class StorageService {
    * rule can later be created from the complete response (the entry's preview is truncated).
    */
   async addLog(entry: RequestLogEntry, fullBody?: string): Promise<RequestLogEntry[]> {
-    const data = await chromeGet({ logs: DEFAULT_STORAGE.logs });
-    const keepBody = fullBody !== undefined && fullBody.length <= MAX_STORED_BODY_CHARS;
-    const newEntry: RequestLogEntry = fullBody === undefined
-      ? entry
-      : { ...entry, responseBodySize: fullBody.length, responseBodyStored: keepBody };
+    return this.addLogs([{ entry, fullBody }]);
+  }
 
-    const all = [newEntry, ...data.logs];
+  /** Adds several log entries (oldest first) in a single storage read and write. */
+  async addLogs(items: { entry: RequestLogEntry; fullBody?: string }[]): Promise<RequestLogEntry[]> {
+    const data = await chromeGet({ logs: DEFAULT_STORAGE.logs });
+    const bodies = new Map<string, string>();
+
+    // Storage keeps newest first.
+    const newEntries = [...items].reverse().map(({ entry, fullBody }) => {
+      if (fullBody === undefined) {
+        return entry;
+      }
+      const keepBody = fullBody.length <= MAX_STORED_BODY_CHARS;
+      if (keepBody) {
+        bodies.set(entry.id, fullBody);
+      }
+      return { ...entry, responseBodySize: fullBody.length, responseBodyStored: keepBody };
+    });
+
+    const all = [...newEntries, ...data.logs];
     const kept = all.slice(0, MAX_LOG_ENTRIES);
     const evict = planBodyEviction(kept);
-    const logs = kept.map((log) => (evict.has(log.id) ? { ...log, responseBodyStored: false } : log));
+    let logs = kept.map((log) => (evict.has(log.id) ? { ...log, responseBodyStored: false } : log));
     const staleKeys = [
       ...all.slice(MAX_LOG_ENTRIES).filter((log) => log.responseBodyStored).map((log) => responseBodyKey(log.id)),
-      ...[...evict].map(responseBodyKey)
+      ...[...evict].filter((id) => !bodies.has(id)).map(responseBodyKey)
     ];
 
     const values: Record<string, unknown> = { logs };
-    if (keepBody && !evict.has(newEntry.id)) {
-      values[responseBodyKey(newEntry.id)] = fullBody;
+    for (const [id, body] of bodies) {
+      if (!evict.has(id) && logs.some((log) => log.id === id)) {
+        values[responseBodyKey(id)] = body;
+      }
     }
 
     try {
       await chrome.storage.local.set(values);
     } catch {
-      // Most likely the storage quota: keep the log entry, drop its full body.
-      logs[0] = { ...logs[0], responseBodyStored: false };
+      // Most likely the storage quota: keep the new log entries, drop their full bodies.
+      logs = logs.map((log) => (bodies.has(log.id) ? { ...log, responseBodyStored: false } : log));
       await chromeSet({ logs });
     }
     if (staleKeys.length > 0) {

@@ -22,9 +22,9 @@ The extension has four main runtime surfaces:
 5. `DebuggerManager` attaches `chrome.debugger` to the tab.
 6. `DebuggerManager` enables the CDP Fetch domain with `Fetch.enable`.
 7. Chrome pauses matching network requests and emits `Fetch.requestPaused`.
-8. `DebuggerManager` checks saved rules through `StorageService` and `RuleEngine`.
+8. `DebuggerManager` checks the request against an in-memory `RuleEngine` (see Performance).
 9. The request is continued, blocked, delayed, or fulfilled with a modified response.
-10. A request log entry is saved to `chrome.storage.local`.
+10. A request log entry is queued and written to `chrome.storage.local` in a batch, after the request has been released.
 11. The Studio page reads logs and lets the user inspect matched, modified, blocked, or discovered requests.
 
 ## Chrome Debugger And CDP
@@ -106,18 +106,30 @@ Current behavior: first enabled matching rule wins.
 At request stage:
 
 - If no rule matches and Discover mode is off, API Studio calls `Fetch.continueRequest` without logging.
-- If no rule matches and Discover mode is on, API Studio pauses again at response stage to capture a capped original response preview, logs it as `discovered`, fulfills the original response back to the page, and lets the Studio page create a starter rule from it.
+- If no rule matches and Discover mode is on, API Studio pauses again at response stage. For text-like responses (JSON, text, XML, JavaScript, GraphQL, form data) up to 1,000,000 characters by `Content-Length`, it reads the body, fulfills it back to the page unchanged, and logs it as `discovered` with a preview and the full body. Binary or larger responses are continued without reading the body and logged with metadata only.
 - If the action is `block`, API Studio calls `Fetch.failRequest`.
 - Otherwise, it stores the matched rule by CDP request ID and continues with `interceptResponse: true`.
 
 At response stage:
 
 - `delay` waits and then continues the original response.
-- `replaceBody` and `customStatus` read the original response body, fulfill the modified response, and log original/modified previews.
-- `modifyJson` reads the original body, transforms JSON in the sandbox flow, fulfills with transformed JSON, and logs original/modified previews.
+- `replaceBody` and `customStatus` read the original response body, fulfill the modified response, and log the sent body (`responseBodyPreview`) and the original (`originalResponsePreview`).
+- `modifyJson` reads the original body, transforms JSON in the sandbox flow, fulfills with transformed JSON, and logs the sent and original previews the same way.
+- New log entries no longer duplicate the sent body into `modifiedResponsePreview` (older entries may still have it; Studio reads either).
 - Fulfilled responses store small previews for inspection and rule creation. Studio pretty-prints JSON previews for display only (truncated or non-JSON previews are shown raw); stored previews are unchanged.
 
 `Fetch.fulfillRequest` requires base64-encoded response bodies, handled by `src/shared/base64.ts`.
+
+## Performance
+
+Every Fetch/XHR request on an intercepted tab is paused, so the paused-request path must stay cheap:
+
+- Rules are compiled once into a `RuleEngine` (regexes built, disabled rules dropped) and kept in memory in `DebuggerManager`. The Discover setting is cached the same way. Both are refreshed from `chrome.storage.onChanged` and reloaded lazily after the service worker restarts.
+- Invalid regex errors are logged once per rules change, not on every request.
+- Logging never blocks a request: `DebuggerManager.log()` hands entries to `LogWriter`, which batches them (every 250 ms or 25 entries) into one `StorageService.addLogs` call and serializes writes so concurrent requests cannot overwrite each other's entries.
+- Requests are released (continued, failed, or fulfilled) before their log entry is queued.
+- Full bodies live under per-entry keys, so log writes and `storage.onChanged` payloads stay small.
+- Release builds (`npm run build`) omit source maps; `npm run watch` builds in development mode with source maps.
 
 ## Sandboxed JavaScript Transforms
 
@@ -141,6 +153,6 @@ The sandbox page is declared in `manifest.json` under `sandbox.pages` and has a 
 - Only one debugger client can attach to a tab at a time; Chrome DevTools or another extension may conflict.
 - The current implementation is Chrome/Chromium focused.
 - Service workers can be suspended by Chrome; persistent state must live in storage, not only in memory.
-- Studio is intentionally quiet by default. Unmatched request capture only happens when Discover mode is enabled.
+- Discover mode is on by default so first-time users see traffic in Studio. Unmatched request capture stops when the user turns it off in Studio.
 - Studio currently shows recent locally stored logs, not a long-term database or backend-backed history.
 - Request modification, header editing, profiles, import/export, WebSockets, and HAR recording are future features.

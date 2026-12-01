@@ -2,12 +2,13 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'node:path';
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
   build: {
     outDir: 'dist',
     emptyOutDir: true,
-    sourcemap: true,
+    // Source maps roughly double the package size; keep them for `npm run watch` (development mode) only.
+    sourcemap: mode === 'development',
     rollupOptions: {
       input: {
         popup: resolve(__dirname, 'popup.html'),
@@ -24,4 +25,4 @@ export default defineConfig({
       }
     }
   }
-});
+}));

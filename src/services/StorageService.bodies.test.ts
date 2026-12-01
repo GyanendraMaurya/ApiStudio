@@ -68,6 +68,14 @@ describe('StorageService response bodies', () => {
     expect(store.logs).toEqual([]);
   });
 
+  it('writes a batch of entries newest first in one call', async () => {
+    const storage = new StorageService();
+    const logs = await storage.addLogs([{ entry: entry('first') }, { entry: entry('second'), fullBody: '[1]' }]);
+
+    expect(logs.map((log) => log.id)).toEqual(['second', 'first']);
+    expect(await storage.getResponseBody('second')).toBe('[1]');
+  });
+
   it('evicts the oldest bodies once the total budget is exceeded', () => {
     const logs = ['new', 'mid', 'old'].map((id) => ({ ...entry(id), responseBodyStored: true, responseBodySize: 40 }));
 

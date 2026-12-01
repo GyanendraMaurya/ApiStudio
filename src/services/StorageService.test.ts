@@ -8,7 +8,8 @@ describe('StorageService constants', () => {
       tabStates: {},
       logs: [],
       studioSettings: {
-        discoverEnabled: false
+        // On by default so first-time users see requests in Studio without hunting for a toggle.
+        discoverEnabled: true
       }
     });
   });

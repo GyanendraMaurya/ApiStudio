@@ -97,4 +97,25 @@ describe('RuleEngine', () => {
     expect(result.rule).toBeUndefined();
     expect(result.errors[0]).toContain('invalid regex');
   });
+
+  it('compiles each regex once, not per request', () => {
+    const RealRegExp = globalThis.RegExp;
+    let constructed = 0;
+    globalThis.RegExp = new Proxy(RealRegExp, {
+      construct(target, args) {
+        constructed += 1;
+        return Reflect.construct(target, args);
+      }
+    });
+    try {
+      const engine = new RuleEngine([rule('regex', { match: { urlType: 'regex' as UrlMatchType, urlValue: 'users/\\d+', method: 'ANY' } })]);
+      for (let i = 0; i < 50; i += 1) {
+        engine.findFirstMatch(`https://example.com/users/${i}`, 'GET');
+      }
+    } finally {
+      globalThis.RegExp = RealRegExp;
+    }
+
+    expect(constructed).toBe(1);
+  });
 });

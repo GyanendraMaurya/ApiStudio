@@ -32,7 +32,7 @@ Use `rg` to search before assuming where code lives.
 - User JavaScript transforms: sandboxed page reached through an offscreen document.
 - Logs: latest 100 entries in extension local storage.
 - Studio page: full-tab request inspector backed by local request logs.
-- Discover mode: opt-in unmatched Fetch/XHR capture for creating rules from real traffic.
+- Discover mode: unmatched Fetch/XHR capture for creating rules from real traffic. On by default so new users see traffic immediately; users can turn it off in Studio.
 - JSON body formatting: `jsonc-parser` (MIT) via `src/shared/jsonBody.ts`. Never round-trip bodies through `JSON.parse`/`JSON.stringify` for display or formatting; it rounds large numbers such as 64-bit IDs. Format/minify accept comments and trailing commas and strip them; saving still requires strict JSON because the stored body is served as-is.
 
 ## Common Workflows
@@ -73,7 +73,7 @@ Reload behavior:
 - Keep Chrome API calls in background or service wrappers.
 - Keep UI components focused on reading/writing typed state.
 - Keep advanced UI inside Studio or progressive detail panels so popup/options remain simple.
-- Keep Discover mode off by default; avoid turning Studio into a noisy Network tab clone.
+- Discover mode is on by default (a product decision). Keep its per-request cost low: it must never block the page on storage, and it only reads text-like response bodies. Avoid turning Studio into a noisy Network tab clone.
 - Update shared types in `src/shared/types.ts` before wiring UI/background behavior.
 - Add or update tests for rule matching, storage shape, and any pure behavior.
 - Avoid relying on service worker memory for important state; persist durable data in `chrome.storage.local`.

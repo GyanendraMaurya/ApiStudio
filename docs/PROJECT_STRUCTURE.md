@@ -13,7 +13,8 @@ Root folder:
 - `vite.config.ts`: Vite multi-entry build for popup, options, Studio, background, offscreen, and sandbox.
 - `tsconfig.json`: strict TypeScript configuration.
 - `public/manifest.json`: Manifest V3 extension manifest copied into `dist`.
-- `public/icons/`: Chrome extension icon PNGs and generated source icon.
+- `public/icons/`: Chrome extension icon PNGs (everything in `public/` ships in the extension).
+- `design/icon-source.png`: full-size source artwork for the icons; kept outside `public/` so it is not packaged.
 - `popup.html`: popup entry HTML.
 - `options.html`: options page entry HTML.
 - `studio.html`: full-page Studio entry HTML.
@@ -31,7 +32,9 @@ src/background
 Background service worker and CDP orchestration.
 
 - `background.ts`: runtime message entrypoint.
-- `DebuggerManager.ts`: attach/detach debugger, listen to CDP events, apply rules, fulfill/block/continue requests.
+- `DebuggerManager.ts`: attach/detach debugger, listen to CDP events, apply rules, fulfill/block/continue requests. Keeps the compiled rules and Discover setting in memory.
+- `LogWriter.ts`: batches request log entries into serialized storage writes so logging never blocks a request.
+- `LogWriter.test.ts`: batching and write-ordering tests.
 - `TransformSandboxClient.ts`: creates offscreen document and sends transform requests.
 - `chromeAsync.ts`: small wrappers around Chrome debugger APIs.
 
