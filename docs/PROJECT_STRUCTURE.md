@@ -49,7 +49,7 @@ src/popup
 
 React popup page.
 
-- `Popup.tsx`: active-tab lookup, enable/disable interception, open options.
+- `Popup.tsx`: active-tab lookup, interception switch, active-rule and per-tab match counts, links to Studio and Rules.
 
 ```text
 src/studio
@@ -57,7 +57,7 @@ src/studio
 
 React full-page request inspector.
 
-- `Studio.tsx`: request timeline, details panel, filters, and create-rule-from-request action.
+- `Studio.tsx`: request timeline (arrow-key navigation), details panel with copy buttons, search/result filters, Discover toggle, and create-rule-from-request action. `studio.html?ruleId=<id>` filters the timeline to one rule.
 
 ```text
 src/services
@@ -83,6 +83,8 @@ Shared types and utilities.
 - `base64.ts`: UTF-8 safe base64 helpers and ID helper.
 - `jsonBody.ts`: JSON body validation, format, minify, and preview pretty-printing built on `jsonc-parser` (token based, so number literals and key order are preserved).
 - `jsonBody.test.ts`: JSON body helper tests.
+- `ruleActions.ts`: action labels/hints, which editor fields each action uses (mirrors `DebuggerManager`), and unsaved-change comparison.
+- `ruleActions.test.ts`: rule action helper tests.
 - `extensionPages.ts`: opens or reuses extension pages in a tab.
 
 ```text
@@ -105,9 +107,10 @@ Sandbox-only code.
 src/ui
 ```
 
-Shared UI styling.
+Shared UI styling and small components.
 
-- `styles.css`: popup/options layout and components.
+- `styles.css`: popup, options, and Studio layout and components.
+- `components.tsx`: shared `Switch`, `Toast` (with Undo action), `CopyButton`, `MethodBadge`, and status-code colour helper.
 
 ## Build Output
 

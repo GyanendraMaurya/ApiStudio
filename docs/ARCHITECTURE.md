@@ -6,9 +6,10 @@ API Studio is a Chrome Manifest V3 extension. It intercepts API traffic by attac
 
 The extension has four main runtime surfaces:
 
-- Popup: current-tab enable/disable control.
+- Popup: current-tab interception switch with active-rule and match counts.
 - Options page: rule editor and request log.
 - Studio page: full-tab request inspector and rule creation from real requests.
+- Options (Rules) page: rule list with on/off switches, an editor that only shows fields the chosen action uses, unsaved-change protection (confirm on switch, `beforeunload`, Cmd/Ctrl+S), delete with Undo, and recent matches for the selected rule.
 - Background service worker: interception engine.
 - Offscreen plus sandbox pages: isolated JavaScript transform execution for JSON responses.
 

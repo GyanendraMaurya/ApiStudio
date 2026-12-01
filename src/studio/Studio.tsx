@@ -1,21 +1,34 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../ui/styles.css';
 import { createRuleFromLog } from '../services/RuleFactory';
 import { StorageService } from '../services/StorageService';
 import { openOrReuseExtensionPage } from '../shared/extensionPages';
-import type { RequestLogEntry, StudioSettings } from '../shared/types';
 import { prettyJsonPreview } from '../shared/jsonBody';
+import { actionLabel } from '../shared/ruleActions';
+import type { RequestLogEntry, StudioSettings } from '../shared/types';
+import { CopyButton, MethodBadge, statusClass } from '../ui/components';
 
 const storage = new StorageService();
 
 type ResultFilter = 'all' | RequestLogEntry['result'];
+
+const RESULT_LABELS: Record<RequestLogEntry['result'], string> = {
+  matched: 'Matched',
+  fulfilled: 'Modified',
+  continued: 'Passed through',
+  blocked: 'Blocked',
+  discovered: 'Discovered',
+  error: 'Error'
+};
+const LEGEND: RequestLogEntry['result'][] = ['fulfilled', 'continued', 'blocked', 'discovered', 'error'];
 
 function Studio() {
   const [logs, setLogs] = useState<RequestLogEntry[]>([]);
   const [selectedId, setSelectedId] = useState<string>();
   const [search, setSearch] = useState('');
   const [resultFilter, setResultFilter] = useState<ResultFilter>('all');
+  const [ruleFilter, setRuleFilter] = useState(() => new URLSearchParams(window.location.search).get('ruleId') ?? undefined);
   const [settings, setSettings] = useState<StudioSettings>({ discoverEnabled: false });
 
   useEffect(() => {
@@ -23,9 +36,7 @@ function Studio() {
 
     const listener = (changes: Record<string, chrome.storage.StorageChange>, areaName: string) => {
       if (areaName === 'local' && changes.logs) {
-        const nextLogs = changes.logs.newValue ?? [];
-        setLogs(nextLogs);
-        setSelectedId((current) => current ?? nextLogs[0]?.id);
+        setLogs(changes.logs.newValue ?? []);
       }
       if (areaName === 'local' && changes.studioSettings) {
         setSettings(changes.studioSettings.newValue ?? { discoverEnabled: false });
@@ -41,24 +52,29 @@ function Studio() {
   const filteredLogs = useMemo(() => {
     const normalizedSearch = search.trim().toLowerCase();
     return logs.filter((log) => {
-      const matchesSearch = !normalizedSearch || `${log.method} ${log.url} ${log.ruleName ?? ''}`.toLowerCase().includes(normalizedSearch);
+      const matchesSearch = !normalizedSearch || `${log.method} ${log.url} ${log.ruleName ?? ''} ${log.statusCode ?? ''}`.toLowerCase().includes(normalizedSearch);
       const matchesResult = resultFilter === 'all' || log.result === resultFilter;
-      return matchesSearch && matchesResult;
+      const matchesRule = !ruleFilter || log.ruleId === ruleFilter;
+      return matchesSearch && matchesResult && matchesRule;
     });
-  }, [logs, resultFilter, search]);
+  }, [logs, resultFilter, ruleFilter, search]);
+
+  const ruleFilterName = useMemo(() => logs.find((log) => log.ruleId === ruleFilter)?.ruleName, [logs, ruleFilter]);
 
   const selectedLog = useMemo(() => {
-    return logs.find((log) => log.id === selectedId) ?? filteredLogs[0];
-  }, [filteredLogs, logs, selectedId]);
+    return filteredLogs.find((log) => log.id === selectedId) ?? filteredLogs[0];
+  }, [filteredLogs, selectedId]);
 
   async function load() {
     const snapshot = await storage.getSnapshot();
     setLogs(snapshot.logs);
     setSettings(snapshot.studioSettings);
-    setSelectedId(snapshot.logs[0]?.id);
   }
 
   async function clearLogs() {
+    if (logs.length === 0 || !window.confirm(`Clear all ${logs.length} logged requests?`)) {
+      return;
+    }
     await storage.clearLogs();
     setLogs([]);
     setSelectedId(undefined);
@@ -67,20 +83,20 @@ function Studio() {
   async function createRule(log: RequestLogEntry) {
     const rule = createRuleFromLog(log);
     await storage.upsertRule(rule);
-    await openCreatedRule(rule.id);
+    await openOrReuseExtensionPage(`options.html?ruleId=${encodeURIComponent(rule.id)}`, 'options.html');
   }
 
-  function openOptions() {
-    void chrome.runtime.openOptionsPage();
+  function openRule(ruleId: string) {
+    void openOrReuseExtensionPage(`options.html?ruleId=${encodeURIComponent(ruleId)}`, 'options.html');
   }
 
   async function toggleDiscover() {
-    const nextSettings = await storage.setDiscoverEnabled(!settings.discoverEnabled);
-    setSettings(nextSettings);
+    setSettings(await storage.setDiscoverEnabled(!settings.discoverEnabled));
   }
 
-  async function openCreatedRule(ruleId: string) {
-    await openOrReuseExtensionPage(`options.html?ruleId=${encodeURIComponent(ruleId)}`, 'options.html');
+  function clearRuleFilter() {
+    setRuleFilter(undefined);
+    window.history.replaceState(null, '', window.location.pathname);
   }
 
   return (
@@ -91,74 +107,103 @@ function Studio() {
           <span>Request inspector</span>
         </div>
         <div className="inline">
-          <button className="btn" onClick={openOptions}>Rules</button>
-          <button className="btn ghost inverse" onClick={clearLogs}>Clear log</button>
+          <button className="btn ghost inverse" onClick={clearLogs} disabled={logs.length === 0}>Clear log</button>
+          <button className="btn primary" onClick={() => void chrome.runtime.openOptionsPage()}>Rules</button>
         </div>
       </header>
 
       <section className="studio-toolbar">
-        <div className="field">
-          <label>Search</label>
-          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Filter by URL, method, or rule" />
-        </div>
-        <div className="field">
-          <label>Result</label>
-          <select value={resultFilter} onChange={(event) => setResultFilter(event.target.value as ResultFilter)}>
-            <option value="all">All</option>
-            <option value="continued">Continued</option>
-            <option value="fulfilled">Fulfilled</option>
-            <option value="blocked">Blocked</option>
-            <option value="discovered">Discovered</option>
-            <option value="error">Error</option>
-          </select>
-        </div>
-      </section>
-
-      <section className={`discover-strip ${settings.discoverEnabled ? 'active' : ''}`}>
-        <div>
-          <strong>Discover requests</strong>
-          <span>{settings.discoverEnabled ? 'Capturing unmatched Fetch/XHR responses so you can create rules from real traffic.' : 'Off by default. Turn it on briefly when you want to find an API call and create a rule from it.'}</span>
-        </div>
-        <button className={`btn ${settings.discoverEnabled ? 'danger' : 'primary'}`} onClick={toggleDiscover}>
-          {settings.discoverEnabled ? 'Turn off' : 'Turn on'}
-        </button>
+        <input
+          type="search"
+          aria-label="Search requests"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Filter by URL, method, status, or rule"
+        />
+        <select aria-label="Filter by result" value={resultFilter} onChange={(event) => setResultFilter(event.target.value as ResultFilter)}>
+          <option value="all">All results</option>
+          {LEGEND.map((result) => <option value={result} key={result}>{RESULT_LABELS[result]}</option>)}
+        </select>
+        {ruleFilter && (
+          <span className="filter-chip">
+            Rule: {ruleFilterName ?? 'selected rule'}
+            <button type="button" aria-label="Clear rule filter" onClick={clearRuleFilter}>×</button>
+          </span>
+        )}
+        <label className={`discover-toggle ${settings.discoverEnabled ? 'active' : ''}`} title="Capture unmatched Fetch/XHR responses so you can create rules from real traffic. Leave off when you don't need it.">
+          <input type="checkbox" checked={settings.discoverEnabled} onChange={toggleDiscover} />
+          Discover unmatched requests
+        </label>
       </section>
 
       <section className="studio-grid">
-        <RequestTimeline logs={filteredLogs} selectedId={selectedLog?.id} onSelect={setSelectedId} />
-        <RequestDetails log={selectedLog} onCreateRule={createRule} />
+        <RequestTimeline logs={filteredLogs} totalCount={logs.length} selectedId={selectedLog?.id} onSelect={setSelectedId} />
+        <RequestDetails log={selectedLog} onCreateRule={createRule} onOpenRule={openRule} />
       </section>
     </main>
   );
 }
 
-function RequestTimeline({
+const RequestTimeline = memo(function RequestTimeline({
   logs,
+  totalCount,
   selectedId,
   onSelect
 }: {
   logs: RequestLogEntry[];
+  totalCount: number;
   selectedId?: string;
   onSelect: (id: string) => void;
 }) {
+  const listRef = useRef<HTMLDivElement>(null);
+
+  function onKeyDown(event: React.KeyboardEvent) {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
+      return;
+    }
+    event.preventDefault();
+    const index = logs.findIndex((log) => log.id === selectedId);
+    const next = logs[Math.max(0, Math.min(logs.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)))];
+    if (next) {
+      onSelect(next.id);
+      listRef.current?.querySelector<HTMLElement>(`[data-id="${next.id}"]`)?.focus();
+    }
+  }
+
   return (
     <section className="panel timeline-panel">
       <div className="panel-header">
-        <h2>Timeline</h2>
-        <span className="pill">{logs.length}</span>
+        <h2>Requests <span className="pill">{logs.length === totalCount ? totalCount : `${logs.length} / ${totalCount}`}</span></h2>
+        <div className="legend" aria-label="Result colours">
+          {LEGEND.map((result) => (
+            <span key={result}><span className={`result-dot ${result}`} />{RESULT_LABELS[result]}</span>
+          ))}
+        </div>
       </div>
-      <div className="timeline-list">
-        {logs.length === 0 && <div className="empty-state">No requests yet. Enable interception from the popup and use a site that calls an API.</div>}
+      <div className="timeline-list" ref={listRef} onKeyDown={onKeyDown}>
+        {logs.length === 0 && (
+          <div className="empty-state">
+            {totalCount === 0
+              ? 'No requests yet. Enable interception from the toolbar popup and use a site that calls an API.'
+              : 'No requests match these filters.'}
+          </div>
+        )}
         {logs.map((log) => (
-          <button className={`timeline-row ${log.id === selectedId ? 'selected' : ''}`} key={log.id} onClick={() => onSelect(log.id)}>
-            <span className="method-badge">{log.method}</span>
-            <span className={`result-dot ${log.result}`}></span>
+          <button
+            className={`timeline-row ${log.id === selectedId ? 'selected' : ''}`}
+            key={log.id}
+            data-id={log.id}
+            aria-current={log.id === selectedId}
+            onClick={() => onSelect(log.id)}
+          >
+            <MethodBadge method={log.method} />
+            <span className={`result-dot ${log.result}`} title={RESULT_LABELS[log.result]} aria-label={RESULT_LABELS[log.result]} />
             <span className="timeline-main">
               <strong>{formatUrl(log.url)}</strong>
               <small>{timelineLabel(log)} · {formatTime(log.createdAt)}</small>
             </span>
             <span className="timeline-meta">
-              {log.statusCode ?? '-'}
+              <span className={`status-code ${statusClass(log.statusCode)}`}>{log.statusCode ?? '-'}</span>
               {typeof log.durationMs === 'number' && <small>{log.durationMs}ms</small>}
             </span>
           </button>
@@ -166,15 +211,22 @@ function RequestTimeline({
       </div>
     </section>
   );
-}
+});
 
 function RequestDetails({
   log,
-  onCreateRule
+  onCreateRule,
+  onOpenRule
 }: {
   log?: RequestLogEntry;
   onCreateRule: (log: RequestLogEntry) => void;
+  onOpenRule: (ruleId: string) => void;
 }) {
+  const mainPreview = log?.modifiedResponsePreview ?? log?.responseBodyPreview;
+  const prettyMain = useMemo(() => (mainPreview ? prettyJsonPreview(mainPreview) : undefined), [mainPreview]);
+  const originalPreview = log?.modifiedResponsePreview ? log.originalResponsePreview : undefined;
+  const prettyOriginal = useMemo(() => (originalPreview ? prettyJsonPreview(originalPreview) : undefined), [originalPreview]);
+
   if (!log) {
     return (
       <section className="panel details-panel">
@@ -186,46 +238,54 @@ function RequestDetails({
   return (
     <section className="panel details-panel">
       <div className="panel-header">
-        <h2>Request details</h2>
-        <button className="btn primary" onClick={() => onCreateRule(log)}>Create rule</button>
+        <h2 className="details-title">
+          <MethodBadge method={log.method} />
+          <span className={`status-code ${statusClass(log.statusCode)}`}>{log.statusCode ?? '-'}</span>
+          <span className="muted">{RESULT_LABELS[log.result]}{typeof log.durationMs === 'number' ? ` · ${log.durationMs}ms` : ''}</span>
+        </h2>
+        <div className="inline">
+          {log.ruleId && <button className="btn ghost compact" onClick={() => onOpenRule(log.ruleId!)}>Open rule</button>}
+          <button className="btn primary compact" onClick={() => onCreateRule(log)}>Create rule</button>
+        </div>
       </div>
       <div className="details-body">
-        <div className="detail-grid">
-          <Detail label="Method" value={log.method} />
-          <Detail label="Result" value={log.error ?? readableResult(log.result)} />
-          <Detail label="Status" value={log.statusCode?.toString() ?? '-'} />
-          <Detail label="Duration" value={typeof log.durationMs === 'number' ? `${log.durationMs}ms` : '-'} />
-          <Detail label="Rule" value={log.ruleName ?? (log.result === 'discovered' ? 'Discovered request' : '-')} />
-          <Detail label="Action" value={log.actionType ?? '-'} />
-        </div>
+        {log.error && <div className="status error">{log.error}</div>}
 
         <div className="field">
-          <label>URL</label>
+          <div className="field-label-row">
+            <label>URL</label>
+            <CopyButton text={log.url} />
+          </div>
           <div className="code-box">{log.url}</div>
         </div>
 
-        <div className="field">
-          <label>{log.modifiedResponsePreview ? 'Modified response preview' : 'Response preview'}</label>
-          <pre className="preview-box">{prettyJsonPreview(log.modifiedResponsePreview ?? log.responseBodyPreview ?? 'No response preview stored for this request.')}</pre>
+        {log.ruleName && (
+          <div className="detail-line">
+            <span className="muted">Rule</span>
+            <strong>{log.ruleName}</strong>
+            <span className="muted">· {actionLabel(log.actionType)}</span>
+          </div>
+        )}
+
+        <div className="field preview-field">
+          <div className="field-label-row">
+            <label>{log.modifiedResponsePreview ? 'Response sent to the page' : 'Response'}</label>
+            {prettyMain && <CopyButton text={prettyMain} />}
+          </div>
+          <pre className="preview-box">{prettyMain ?? 'No response stored for this request.'}</pre>
         </div>
 
-        {log.originalResponsePreview && log.modifiedResponsePreview && (
+        {prettyOriginal && (
           <div className="field">
-            <label>Original response preview</label>
-            <pre className="preview-box compact">{prettyJsonPreview(log.originalResponsePreview)}</pre>
+            <div className="field-label-row">
+              <label>Original response</label>
+              <CopyButton text={prettyOriginal} />
+            </div>
+            <pre className="preview-box compact">{prettyOriginal}</pre>
           </div>
         )}
       </div>
     </section>
-  );
-}
-
-function Detail({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="detail-card">
-      <span>{label}</span>
-      <strong>{value}</strong>
-    </div>
   );
 }
 
@@ -246,17 +306,7 @@ function timelineLabel(log: RequestLogEntry): string {
   if (log.ruleName) {
     return log.ruleName;
   }
-  if (log.result === 'discovered') {
-    return 'Discovered';
-  }
-  return 'No rule';
-}
-
-function readableResult(result: RequestLogEntry['result']): string {
-  if (result === 'discovered') {
-    return 'discovered';
-  }
-  return result;
+  return RESULT_LABELS[log.result];
 }
 
 createRoot(document.getElementById('root')!).render(<Studio />);

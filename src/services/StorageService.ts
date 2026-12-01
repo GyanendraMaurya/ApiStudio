@@ -50,6 +50,14 @@ export class StorageService {
     return nextRules;
   }
 
+  /** Re-inserts a rule at a position, used to undo a delete. */
+  async insertRule(rule: ApiRule, index: number): Promise<ApiRule[]> {
+    const rules = (await this.getRules()).filter((item) => item.id !== rule.id);
+    const nextRules = [...rules.slice(0, index), rule, ...rules.slice(index)];
+    await this.saveRules(nextRules);
+    return nextRules;
+  }
+
   async deleteAllRules(): Promise<void> {
     await this.saveRules([]);
   }
